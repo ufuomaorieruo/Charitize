@@ -1,264 +1,256 @@
 # Automating PHP Application Deployment to AWS Elastic Beanstalk with GitHub Actions
 
-## 1. Project Introduction
+## 1. Project Overview
 
-This project demonstrates how I deployed a PHP web application to AWS Elastic Beanstalk and automated subsequent deployments using GitHub Actions.
+This project demonstrates how to automate the deployment of a PHP application to AWS Elastic Beanstalk using GitHub Actions.
 
-The objective was to move from manually deploying application versions to an automated process where every push to the `main` branch triggers a deployment to AWS.
+The project started with a manual deployment through the AWS Management Console. I then configured GitHub Actions to deploy application updates automatically whenever changes were pushed to the `main` branch.
 
-I also implemented GitHub Actions authentication with AWS using OpenID Connect (OIDC), rather than storing permanent AWS access keys in GitHub Secrets.
+For authentication, I used OpenID Connect (OIDC) to allow GitHub Actions to assume an IAM role in AWS and obtain temporary credentials. This eliminated the need to store permanent AWS access keys in GitHub.
 
-By the end of the project, I was able to update the application locally, push the changes to GitHub and have the updated version deployed automatically to Elastic Beanstalk.
+### Project objectives
+
+- Deploy a PHP application to AWS Elastic Beanstalk.
+- Understand the manual application deployment process.
+- Configure GitHub as an OIDC identity provider in AWS.
+- Create an IAM role that GitHub Actions can assume.
+- Configure the required deployment permissions.
+- Automate application deployment using GitHub Actions.
+- Verify that changes pushed to GitHub are reflected in the live application.
 
 ## 2. Architecture
 
-The deployment process follows this sequence:
+The architecture below illustrates how the application moves from a developer's local environment through GitHub Actions to AWS Elastic Beanstalk.
 
-![CloudDesk Health Endpoint](screenshots/01-architecture.png)
-```
+![Charitize CI/CD Architecture](screenshots/charitize-cicd-architecture.png)
 
-## 3. Technologies and Services
+### How the architecture works
 
-| Technology | Purpose |
+1. The developer makes changes to the PHP application and pushes them to GitHub.
+2. A push to the `main` branch triggers the GitHub Actions workflow.
+3. GitHub Actions requests an OIDC token to establish its identity with AWS.
+4. AWS validates the identity and allows the workflow to assume the configured IAM role.
+5. GitHub Actions uses the temporary AWS credentials to deploy the application to Elastic Beanstalk. The deployment process uses Amazon S3 to store the application version bundle.
+6. Elastic Beanstalk deploys the updated application to the EC2 instance running the PHP application.
+
+The updated application is then available through the existing Elastic Beanstalk environment URL.
+
+## 3. Technologies and Services Used
+
+| Technology / Service | Purpose |
 |---|---|
-| PHP | Application |
-| Git | Version control |
-| GitHub | Source code repository |
-| GitHub Actions | CI/CD automation |
-| AWS IAM | Identity and permissions management |
-| AWS OIDC | Secure authentication between GitHub and AWS |
-| Amazon S3 | Elastic Beanstalk deployment package storage |
+| PHP | Application development |
+| Git and GitHub | Source code management |
+| GitHub Actions | Deployment automation |
 | AWS Elastic Beanstalk | Application deployment and environment management |
-| Amazon EC2 | Compute infrastructure |
+| Amazon EC2 | Runs the PHP application |
+| Amazon S3 | Stores Elastic Beanstalk application versions |
+| AWS IAM | Identity and access management |
+| OpenID Connect (OIDC) | Secure authentication between GitHub Actions and AWS |
+| AWS Security Token Service (STS) | Provides temporary AWS credentials |
 
 ## 4. Prerequisites
 
-Before starting, I had:
+Before starting, the following were required:
 
 - An AWS account.
 - A GitHub account.
-- A PHP web application.
-- Git installed locally.
-- An application repository on GitHub.
+- A PHP application.
+- An existing GitHub repository.
+- An AWS Elastic Beanstalk application and environment.
 - Access to AWS IAM and Elastic Beanstalk.
+- Git installed locally.
 
-The application repository used for this project:
+### Project details
 
-[Charitize GitHub Repository](https://github.com/ufuomaorieruo/Charitize)
-
-## 5. Step 1 – Prepare the Application and GitHub Repository
-
-I started with the Charitize PHP application.
-
-The application source code and its supporting assets were maintained in a GitHub repository.
-
-The repository was cloned locally to allow me to make changes and manage versions using Git.
-
-```bash
-git clone https://github.com/ufuomaorieruo/Charitize.git
-cd Charitize
-```
-
-I checked that the application files were present and that the repository was connected to the remote GitHub repository.
-
-```bash
-git remote -v
-git branch
-```
-
-The deployment branch used throughout this project was `main`.
-
-**Screenshot 01 – GitHub repository**
-
-![GitHub repository showing application files and main branch](screenshots/02-github-repository.png)
-
-## 6. Step 2 – Create the Elastic Beanstalk Application
-
-I used AWS Elastic Beanstalk to deploy and manage the PHP application.
-
-From the AWS Management Console:
-
-1. Open Elastic Beanstalk.
-2. Select Create application.
-3. Enter the application name: `yth-charitize`.
-4. Select the PHP platform.
-5. Configure the environment.
-6. Select the EC2 instance configuration.
-7. Create the environment.
-
-The environment was created in the `us-east-1` region (N. Virginia).
-
-The environment provisioned the underlying AWS resources required to run the application, including an EC2 instance.
-
-### Environment configuration
-
-| Setting | Value |
+| Configuration | Value |
 |---|---|
-| Region | `us-east-1` |
-| Application | `yth-charitize` |
-| Environment | `Yth-charitize-env` |
-| EC2 instance type | `t3.micro` |
+| GitHub repository | `ufuomaorieruo/Charitize` |
+| GitHub branch | `main` |
+| AWS Region | `us-east-1` |
+| Elastic Beanstalk application | `yth-charitize` |
+| Elastic Beanstalk environment | `Yth-charitize-env` |
+| IAM role | `GitHubActions-ElasticBeanstalk-Deploy` |
 
+## 5. AWS Elastic Beanstalk Setup and Manual Deployment
 
-## 7. Step 3 – Deploy the Application Manually
+Before automating deployment, I first created the Elastic Beanstalk application and environment in AWS.
 
-Before automating the deployment, I first deployed the application manually.
-
-This allowed me to confirm that the application could run successfully in the Elastic Beanstalk environment before introducing GitHub Actions.
-
-I created an application deployment package, uploaded it through Elastic Beanstalk and deployed it to the environment.
-
-I also tested the deployed application through its environment URL.
-
-The first successful deployment was followed by another application update.
-
-For the second update, I changed the homepage headline to:
-
-`Together for a Better Tomorrow - Version 3`
-
-I packaged the updated application as:
-
-`yth-aws-webapp-v3.zip`
-
-I then created and deployed the Elastic Beanstalk application version labelled `yth-version-3`.
-
-The deployment completed successfully.
-
-This manual deployment established a working baseline before introducing CI/CD automation.
-
-**Screenshot 03 – Successful manual deployment**
-
-![Elastic Beanstalk successful application deployment](screenshots/04-manual-deployment.png)
-
-**Screenshot 04 – Application running in the browser**
-
-![Charitize application running on Elastic Beanstalk](screenshots/05-charitize-live-application.png)
-
-## 8. Step 4 – Configure GitHub OIDC Authentication in AWS
-
-The next task was to allow GitHub Actions to authenticate with AWS.
-
-I chose OpenID Connect (OIDC) instead of creating permanent AWS access keys.
-
-This allows GitHub Actions to request an identity token and exchange it for temporary AWS credentials by assuming an IAM role.
-
-### 8.1 Create the GitHub OIDC identity provider
+### 5.1 Create the Elastic Beanstalk application
 
 In the AWS Management Console:
 
+1. Open Elastic Beanstalk.
+2. Select Applications.
+3. Create a new application.
+4. Enter the application name: `yth-charitize`.
+5. Configure the environment for the PHP application.
+6. Complete the environment creation process.
+
+The environment was created with the name `Yth-charitize-env`.
+
+
+### 5.2 Verify the environment
+
+After creating the environment, I checked its status and confirmed that it was running.
+
+![Elastic Beanstalk environment overview](screenshots/03-elastic-beanstalk-environment.png)
+
+*The Elastic Beanstalk environment and its operational status.*
+
+### 5.3 Perform the initial manual deployment
+
+I uploaded the PHP application to Elastic Beanstalk through the AWS Management Console.
+
+After the deployment completed, I checked the application version and accessed the environment URL to verify that the application was running.
+
+
+This initial deployment established that the application could run successfully in the AWS environment before introducing automation.
+
+## 6. Configure AWS OIDC and IAM
+
+The next stage was to configure secure authentication between GitHub Actions and AWS.
+
+Instead of storing permanent AWS access keys in GitHub, I used OpenID Connect (OIDC).
+
+The authentication process works as follows:
+
+1. GitHub Actions requests an OIDC token.
+2. AWS validates the token against the registered GitHub identity provider.
+3. AWS checks the IAM role's trust relationship.
+4. If the conditions are satisfied, AWS allows GitHub Actions to assume the role.
+5. The workflow receives temporary AWS credentials.
+
+### 6.1 Create the GitHub OIDC identity provider
+
+In AWS:
+
 1. Open IAM.
-2. Navigate to Identity providers.
-3. Select Add provider.
+2. Select Identity providers.
+3. Click Add provider.
 4. Select OpenID Connect.
-5. Enter the provider URL:
+5. Enter the following details:
 
-`https://token.actions.githubusercontent.com`
+| Field | Value |
+|---|---|
+| Provider type | OpenID Connect |
+| Provider URL | `https://token.actions.githubusercontent.com` |
+| Audience | `sts.amazonaws.com` |
 
-6. Add the audience:
+6. Add the provider.
 
-`sts.amazonaws.com`
 
-7. Create the identity provider.
+![GitHub OIDC identity provider](screenshots/05-github-oidc-provider.png)
 
-This established GitHub as an identity provider trusted by AWS.
+*The GitHub OIDC identity provider registered in AWS IAM.*
 
-**Screenshot 05 – GitHub OIDC identity provider**
+### 6.2 Create the IAM role
 
-![AWS IAM GitHub OIDC identity provider configuration](screenshots/06-github-oidc-provider.png)
+Next, I created an IAM role that GitHub Actions would use when authenticating with AWS.
 
-### 8.2 Create an IAM role for GitHub Actions
+The configuration was:
 
-I created an IAM role named:
+- Trusted entity type: Web identity.
+- Identity provider: `token.actions.githubusercontent.com`.
+- Audience: `sts.amazonaws.com`.
+- Role name: `GitHubActions-ElasticBeanstalk-Deploy`.
 
-`GitHubActions-ElasticBeanstalk-Deploy`
+### 6.3 Configure the trust relationship
 
-The role was configured for Web identity federation using the GitHub OIDC provider.
+The trust relationship determines which external identity is allowed to assume the IAM role.
 
-The trust relationship determines which GitHub identity is allowed to assume the role.
+I configured the trust policy to restrict access to my Charitize GitHub repository and its `main` branch.
 
-I restricted the trust policy to the Charitize repository and its `main` branch.
+During the initial workflow execution, authentication failed because the subject claim issued by GitHub did not match the subject condition in my original trust policy.
 
-The trust relationship used the subject claim format issued by GitHub for this repository.
+I investigated the OIDC claims and identified that GitHub was using an immutable subject format containing the repository owner's ID and repository ID.
 
-The important point was that the subject claim had to match the actual claim issued by GitHub.
+I updated the trust policy to match the actual subject claim issued by GitHub.
 
-**Screenshot 06 – IAM role and trust relationship**
+This resolved the authentication failure.
 
-![IAM role trust relationship for GitHub Actions](screenshots/07-iam-role-trust-policy1.png)
+![IAM role and trust relationship](screenshots/06-iam-role-trust-relationship.png)
 
-### 8.3 Attach deployment permissions
+*The IAM role and its GitHub OIDC trust relationship.*
 
-The IAM role needed permissions to interact with Elastic Beanstalk and its deployment storage.
+### 6.4 Attach IAM permissions
 
-For this lab, I attached the `AdministratorAccess-AWSElasticBeanstalk` managed policy and created an additional inline S3 policy.
+Creating the trust relationship allows GitHub Actions to assume the role, but it does not automatically grant permission to deploy the application.
 
-The S3 policy allowed the deployment workflow to perform the required bucket and object operations on the Elastic Beanstalk bucket.
+I attached the following permissions:
 
-The policy covered actions including:
+- `AdministratorAccess-AWSElasticBeanstalk` – provides Elastic Beanstalk management permissions for this lab.
+- `GitHubActionsElasticBeanstalkS3` – an inline policy granting the required access to the Elastic Beanstalk S3 bucket.
 
+The S3 policy included permissions such as:
+
+- `s3:PutObject`
 - `s3:GetObject`
 - `s3:GetObjectVersion`
-- `s3:CreateBucket`
 - `s3:ListBucket`
 - `s3:GetBucketLocation`
 - `s3:GetBucketAcl`
-- `s3:PutObject`
+- `s3:CreateBucket`
 
-The inline policy was named:
 
-`GitHubActionsElasticBeanstalkS3`
+![IAM role permissions](screenshots/07-iam-role-permissions.png)
 
-**Note:** The permissions used here were configured for the training lab. A production deployment should use a more restrictive, least-privilege policy.
+*The managed and inline policies attached to the GitHub Actions IAM role.*
 
-**Screenshot 07 – IAM role permissions**
+**Security consideration:** The managed Elastic Beanstalk policy used here is broad. For a production environment, I would replace it with a custom least-privilege policy restricted to the resources and actions required by the deployment.
 
-![IAM role attached policies and S3 permissions](screenshots/08-iam-role-permissions.png)
+## 7. Configure GitHub Repository Secrets
 
-## 9. Step 5 – Add the IAM Role ARN to GitHub Secrets
+After configuring the IAM role, I moved to GitHub to provide the workflow with the IAM role ARN.
 
-After creating the IAM role, I copied its ARN.
-
-I then opened the Charitize repository on GitHub.
-
-From the repository:
+In the Charitize repository:
 
 1. Open Settings.
 2. Select Secrets and variables.
 3. Select Actions.
-4. Select New repository secret.
-5. Enter the secret name:
+4. Click New repository secret.
+5. Enter the following:
 
-`AWS_ROLE_TO_ASSUME`
+| Field | Value |
+|---|---|
+| Name | `AWS_ROLE_TO_ASSUME` |
+| Secret | The IAM role ARN |
 
-6. Paste the IAM role ARN as the secret value.
-7. Save the secret.
+6. Save the secret.
 
-This allowed the GitHub Actions workflow to reference the role without hardcoding its ARN in the workflow file.
+The workflow references this secret when configuring AWS credentials.
 
-**Screenshot 08 – GitHub repository secret**
+No permanent AWS access keys were created or stored in GitHub.
 
-![GitHub Actions repository secret configuration](screenshots/09-github-actions-secret.png)
 
-## 10. Step 6 – Create the GitHub Actions Workflow
+![GitHub repository secret](screenshots/08-github-repository-secret.png)
 
-With the AWS environment and authentication configured, I created the GitHub Actions workflow.
+*The repository secret configured for the IAM role ARN. The secret value is not displayed.*
 
-Inside the repository, I created the following directory structure:
+## 8. Create the GitHub Actions Workflow
 
-```text
-Charitize/
-└── .github/
-    └── workflows/
-        └── deploy.yml
-```
+With AWS authentication and permissions configured, I created the GitHub Actions workflow.
 
-The workflow file was named `deploy.yml`.
+The workflow file is located at:
 
-### 10.1 Configure the workflow trigger
+`.github/workflows/deploy.yml`
 
-The workflow was configured to run whenever changes were pushed to the `main` branch.
+GitHub automatically detects workflow files stored in this directory.
 
-It also supported manual execution through `workflow_dispatch`.
+### 8.1 Configure the deployment workflow
+
+The workflow was configured to:
+
+- Run whenever changes are pushed to the `main` branch.
+- Support manual execution through `workflow_dispatch`.
+- Request an OIDC token.
+- Authenticate with AWS using the configured IAM role.
+- Verify the AWS identity.
+- Deploy the application to the existing Elastic Beanstalk environment.
+
+### 8.2 Workflow configuration
+
+The final workflow configuration was:
 
 ```yaml
 name: Deploy Charitize to AWS Elastic Beanstalk
@@ -272,17 +264,7 @@ on:
 permissions:
   id-token: write
   contents: read
-```
 
-The `id-token: write` permission is important because GitHub Actions needs permission to request an OIDC token.
-
-### 10.2 Configure the deployment job
-
-The workflow runs on an Ubuntu GitHub-hosted runner.
-
-The first step checks out the repository.
-
-```yaml
 jobs:
   deploy:
     name: Deploy Application
@@ -291,38 +273,16 @@ jobs:
     steps:
       - name: Checkout GitHub Repository
         uses: actions/checkout@v4
-```
 
-### 10.3 Configure AWS authentication
-
-The workflow uses the AWS credentials action to assume the IAM role through OIDC.
-
-```yaml
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           aws-region: us-east-1
-```
 
-The workflow retrieves the role ARN from GitHub Secrets and authenticates with AWS.
-
-### 10.4 Verify AWS authentication
-
-Before attempting deployment, I added a step to verify the AWS identity.
-
-```yaml
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
-```
 
-This confirms that the workflow successfully obtained AWS credentials and identifies the assumed role.
-
-### 10.5 Deploy to Elastic Beanstalk
-
-The final step uses the Elastic Beanstalk deployment action.
-
-```yaml
       - name: Deploy to Elastic Beanstalk
         uses: aws-actions/aws-elasticbeanstalk-deploy@v1
         with:
@@ -336,239 +296,164 @@ The final step uses the Elastic Beanstalk deployment action.
           wait-for-environment-recovery: true
 ```
 
-The version label uses `${{ github.sha }}`, which associates each deployment with the commit that triggered it.
+### Understanding the important workflow settings
 
-The workflow waits for the deployment to complete.
+**`on`**
+
+Defines when the workflow runs. In this project, a push to `main` triggers deployment. The workflow can also be started manually.
+
+**`permissions`**
+
+The `id-token: write` permission allows GitHub Actions to request an OIDC token. `contents: read` allows the workflow to check out the repository.
+
+**`Configure AWS Credentials`**
+
+Uses the IAM role ARN stored in the `AWS_ROLE_TO_ASSUME` repository secret to authenticate with AWS through OIDC.
+
+**`Verify AWS Identity`**
+
+Runs `aws sts get-caller-identity` to confirm which AWS identity the workflow is using.
+
+**`Deploy to Elastic Beanstalk`**
+
+Deploys the application to the existing Elastic Beanstalk application and environment. The Git commit SHA is used as the application version label.
 
 
-## 11. Step 7 – Commit and Push the Workflow
+![GitHub Actions workflow file](screenshots/09-github-actions-workflow.png)
 
-After creating the workflow, I committed it to the GitHub repository.
+*The deployment workflow stored in the GitHub repository.*
+
+## 9. Test and Verify Automated Deployment
+
+After creating the workflow, I committed and pushed the changes to GitHub.
 
 ```bash
-git add .github/workflows/deploy.yml
-git commit -m "add AWS Elastic Beanstalk deployment workflow"
+git add .
+git commit -m "Add GitHub Actions deployment workflow"
 git push origin main
 ```
 
-Pushing the workflow file to `main` triggered GitHub Actions.
+The push triggered the GitHub Actions workflow automatically.
 
-I opened the Actions tab in GitHub to monitor the workflow execution.
+### 9.1 Verify the workflow execution
 
-**Screenshot 10 – First GitHub Actions workflow run**
+I opened the Actions tab in GitHub and selected the deployment workflow.
 
-![GitHub Actions deployment workflow execution](screenshots/11-first-workflow-run.png)
+The workflow executed the following steps:
 
-## 12. Step 8 – Troubleshoot the OIDC Authentication Failure
+| Workflow step | Expected result |
+|---|---|
+| Checkout GitHub Repository | Success |
+| Configure AWS Credentials | Success |
+| Verify AWS Identity | Success |
+| Deploy to Elastic Beanstalk | Success |
 
-The first workflow execution did not complete successfully.
 
-The AWS credentials step returned the following error:
+*The GitHub Actions workflow completing successfully.*
+
+### 9.2 Verify the application update
+
+To test the automated deployment, I modified the application homepage to display:
+
+`Together for a Better Tomorrow - Version 4 - Automatically Deployed!`
+
+I committed and pushed the change to the `main` branch.
+
+GitHub Actions automatically started another deployment.
+
+I waited for the workflow to complete and then opened the Elastic Beanstalk environment URL.
+
+The updated Version 4 headline was displayed successfully.
+
+
+![Charitize Version 4 live application](screenshots/11-version-4-live-application.png)
+
+*The updated Charitize application running on AWS Elastic Beanstalk.*
+
+This confirmed that the application could be updated through GitHub without manually uploading another deployment package through the AWS Console.
+
+## 10. Challenges and Troubleshooting
+
+One of the main challenges during this project was resolving the OIDC authentication failure.
+
+### OIDC authentication failure
+
+The initial GitHub Actions execution failed during AWS credential configuration with:
 
 ```text
 Could not assume role with OIDC:
 Not authorized to perform sts:AssumeRoleWithWebIdentity
 ```
 
-This indicated that GitHub Actions was unable to assume the IAM role.
+### Investigation
 
-Rather than changing permissions randomly, I investigated the OIDC identity claims being issued by GitHub.
+Rather than changing permissions randomly, I investigated the OIDC claims issued by GitHub.
 
-### 12.1 Inspect the OIDC claims
+The actual subject claim contained the repository owner's ID and repository ID, while my original IAM trust policy expected the older subject format.
 
-I temporarily added a diagnostic step to the workflow to inspect selected token claims.
+### Resolution
 
-I deliberately printed only the relevant claims and not the complete token.
+I updated the IAM role trust policy to match the actual immutable subject claim issued by GitHub.
 
-The diagnostic output showed that the subject (`sub`) claim contained the repository owner ID and repository ID.
+After updating the trust relationship, I reran the workflow.
 
-The claim was:
+AWS authentication succeeded, and the deployment completed successfully.
 
-```text
-repo:ufuomaorieruo@280374505/Charitize@1496954715:ref:refs/heads/main
-```
+### Git push rejection
 
-However, my original IAM trust policy expected the older subject format:
+During the Version 4 update, Git rejected my push because the remote repository contained commits that were not in my local branch.
 
-```text
-repo:ufuomaorieruo/Charitize:ref:refs/heads/main
-```
-
-The two values did not match.
-
-### 12.2 Correct the IAM trust policy
-
-I updated the IAM role trust relationship to match the exact subject claim issued by GitHub.
-
-This ensured that AWS could validate the GitHub Actions identity against the configured trust policy.
-
-After saving the corrected trust relationship, I reran the workflow.
-
-The AWS credentials step succeeded, followed by the identity verification and Elastic Beanstalk deployment steps.
-
-### 12.3 Remove the temporary diagnostic step
-
-After resolving the issue, I removed the temporary OIDC diagnostic step from the workflow.
-
-The final workflow retained the normal authentication, identity verification and deployment steps.
-
-
-## 13. Step 9 – Test Automated Deployment with an Application Change
-
-A successful workflow run alone was not enough to prove that the pipeline worked as intended.
-
-I needed to confirm that a normal application change would automatically trigger another deployment.
-
-I updated the homepage headline from:
-
-`Together for a Better Tomorrow - Version 3`
-
-to:
-
-`Together for a Better Tomorrow - Version 4 - Automatically Deployed!`
-
-I saved the change and committed it.
-
-```bash
-git add .
-git commit -m "update to version-4"
-git push origin main
-```
-
-### 13.1 Resolve a Git push rejection
-
-My first push was rejected because the remote GitHub repository contained commits that were not present in my local repository.
-
-Git returned:
-
-```text
-! [rejected] main -> main (fetch first)
-```
-
-I did not force-push because that could overwrite remote changes.
-
-Instead, I fetched the latest remote changes:
+I fetched the remote changes, rebased my local commit onto the updated remote branch, and pushed again.
 
 ```bash
 git fetch origin
-```
-
-Then I rebased my local commit onto the latest remote `main` branch:
-
-```bash
 git rebase origin/main
-```
-
-The rebase completed successfully.
-
-I pushed the changes again:
-
-```bash
 git push origin main
 ```
 
-This time, the push succeeded.
+The push succeeded and triggered the deployment workflow.
 
-### 13.2 Verify the automatic deployment
+## 11. Lessons Learned
 
-The push triggered GitHub Actions automatically.
+Working on this project helped me understand several important cloud and DevOps concepts:
 
-I opened the Actions tab and confirmed that the deployment workflow ran successfully.
+- Deploying applications manually before introducing automation.
+- Managing PHP application deployments with AWS Elastic Beanstalk.
+- Understanding the relationship between Elastic Beanstalk, EC2 and S3.
+- Configuring OIDC authentication between GitHub Actions and AWS.
+- Understanding the difference between an IAM trust policy and an IAM permissions policy.
+- Using temporary AWS credentials instead of permanent access keys.
+- Investigating authentication failures by examining OIDC claims.
+- Configuring GitHub Actions to deploy application changes automatically.
+- Troubleshooting Git branch divergence and rejected pushes.
+- Verifying deployments through both GitHub Actions and the live application.
 
-All workflow steps completed successfully, including AWS authentication and Elastic Beanstalk deployment.
+## 12. Possible Improvements
 
-Finally, I opened the live Charitize application URL and confirmed that the homepage displayed the updated Version 4 headline.
+The project successfully demonstrates automated deployment, but there are improvements that could make the implementation more production-ready:
 
-This verified the complete automated deployment process.
+- Replace broad IAM permissions with a least-privilege custom policy.
+- Introduce automated application tests before deployment.
+- Add security and dependency scanning.
+- Implement deployment approval for production environments.
+- Configure monitoring and alerting.
+- Document a rollback procedure for failed deployments.
+
+These are potential future improvements and were not part of the completed implementation.
+
+## 13. Project Repository
 
 
-**Screenshot 14 – Version 4 visible on the live application**
+**AWS Region:** `us-east-1`
 
-![Charitize live website showing Version 4 headline](screenshots/15-version-4-live.png)
+**Deployment platform:** AWS Elastic Beanstalk
 
-## 14. Step 10 – Final Workflow Cleanup
+**Automation:** GitHub Actions with OIDC authentication
 
-After confirming that the application deployed successfully, I removed the temporary OIDC diagnostic code.
+## Conclusion
 
-I committed and pushed the workflow cleanup.
+This project took the Charitize PHP application from a manual deployment process to an automated CI/CD workflow.
 
-```bash
-git add .github/workflows/deploy.yml
-git commit -m "remove temporary OIDC debugging step"
-git push origin main
-```
+The most important part was not simply getting the GitHub Actions workflow to turn green. It was understanding how GitHub authenticates with AWS, how IAM controls access, and how the deployment process updates an application running in the cloud.
 
-This triggered one final workflow execution.
-
-The final run completed successfully.
-
-The repository was left with the normal deployment workflow and without the temporary debugging step.
-
-## 15. Final Result
-
-The project successfully demonstrated an automated deployment pipeline for a PHP application hosted on AWS Elastic Beanstalk.
-
-The final process works as follows:
-
-1. I make a change to the application locally.
-2. I commit and push the change to GitHub's `main` branch.
-3. GitHub Actions automatically starts the workflow.
-4. GitHub authenticates with AWS through OIDC.
-5. AWS IAM validates the trust relationship and grants temporary credentials.
-6. The workflow verifies the AWS identity.
-7. The application is deployed to Elastic Beanstalk.
-8. I verify the updated application through its live URL.
-
-The Version 4 application update confirmed that the pipeline was working as expected.
-
-## 16. Challenges and Lessons Learned
-
-### OIDC authentication is dependent on the trust relationship
-
-The initial authentication failure taught me that creating an OIDC provider and IAM role is not enough. The subject claim issued by GitHub must match the condition in the AWS trust policy.
-
-### Diagnose before changing permissions
-
-Inspecting the actual OIDC claims helped me identify the mismatch instead of repeatedly changing IAM permissions without understanding the cause.
-
-### Git synchronization matters
-
-A push can fail when the remote repository has commits that are missing locally. Fetching and rebasing allowed me to integrate the remote changes without overwriting them.
-
-### A successful workflow should be verified against the application
-
-A green GitHub Actions run is useful, but checking the live website confirmed that the intended application change was actually deployed.
-
-## 17. Security Considerations and Future Improvements
-
-This was a practical training project. There are areas I would improve before using the same setup in a production environment:
-
-- Replace broad Elastic Beanstalk permissions with a carefully scoped least-privilege IAM policy.
-- Restrict S3 access to only the resources and operations required by the deployment.
-- Add automated application tests before deployment.
-- Add deployment notifications.
-- Consider environment protection rules and approval requirements.
-- Add a rollback strategy for unsuccessful releases.
-
-## 18. Project Information
-
-| Item | Details |
-|---|---|
-| Project | Charitize |
-| Cloud provider | AWS |
-| Deployment service | Elastic Beanstalk |
-| Automation | GitHub Actions |
-| Authentication | GitHub OIDC |
-| Region | `us-east-1` |
-| Repository branch | `main` |
-| Status | Completed and tested |
-
-**GitHub Repository:**  
-https://github.com/ufuomaorieruo/Charitize
-
-**Live Application:**  
-http://yth-charitize-env.eba-5ah2hycn.us-east-1.elasticbeanstalk.com
-
----
-
-*This project was completed as part of my practical Cloud and DevOps learning journey, with a focus on AWS deployment automation, identity federation and CI/CD troubleshooting.*
+By the end of the project, I could push a change to GitHub and have that change deployed automatically to AWS Elastic Beanstalk without manually uploading the application again.
